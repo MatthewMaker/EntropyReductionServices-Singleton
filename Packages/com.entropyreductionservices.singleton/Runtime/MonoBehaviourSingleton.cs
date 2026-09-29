@@ -10,7 +10,8 @@
 //    - An Awake or OnDestroy override MUST call its base implementation. The base claims and
 //      releases the singleton slot; skipping it leaves the type silently non-functional.
 //
-//  ERS0001 and ERS0005 flag the second one. Nothing flags the first, because it does not compile.
+//  ERS0011 flags the first: the constraint admits class Foo : MonoBehaviourSingleton<Bar> whenever
+//  Bar is itself a singleton. ERS0001, ERS0005 and ERS0007 flag the second.
 // =============================================================================================
 
 //#define SINGLETON_DEBUG
