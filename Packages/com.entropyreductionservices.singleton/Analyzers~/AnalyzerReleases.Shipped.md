@@ -2,6 +2,13 @@
 ; the table format is strict — no blank line after the section heading. See
 ; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
 
+## Release 4.1.0
+
+### New Rules
+Rule ID | Category | Severity | Notes
+--------|----------|----------|--------------------
+ERS0013 | Singleton | Warning | Do not reach the singleton's internals through reflection. [Documentation](https://github.com/MatthewMaker/EntropyReductionServices-Singleton/blob/main/Packages/com.entropyreductionservices.singleton/Documentation~/analyzers.md#ers0013)
+
 ## Release 4.0.0
 
 ### New Rules

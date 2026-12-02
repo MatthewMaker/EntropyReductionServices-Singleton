@@ -6,6 +6,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [4.1.0]
+
 ### Added
 
 - **ERS0013: reaching the singleton's internals through reflection.** A consuming test suite swapped
