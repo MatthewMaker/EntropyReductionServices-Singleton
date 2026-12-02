@@ -845,5 +845,135 @@ namespace Client
         private bool _missing = {|ERS0004:Bus.Instance|} == null;
     }
 }");
+
+        // -- ERS0013: reflection into the singleton's internals ----------------------------------
+
+        /// <summary>
+        /// The lookups a consuming test suite used to swap the slot and fake a quit: the cached
+        /// instance and its session stamp, the edit-mode policy, and IsQuitting's backing field.
+        /// </summary>
+        [Test]
+        public Task ERS0013_LookupsOnThePackageTypes_AreReported() => Harness.Verify(@"
+namespace Client
+{
+    using System.Reflection;
+    using Consuming;
+    using EntropyReductionServices.Singletons;
+    public static class Spy
+    {
+        private const BindingFlags Flags = BindingFlags.Static | BindingFlags.NonPublic;
+        public static object A() => typeof(MonoBehaviourSingleton<Bus>).GetField({|ERS0013:""s_instance""|}, Flags);
+        public static object B() => typeof(MonoBehaviourSingleton<>).GetField({|ERS0013:""s_editModePolicy""|}, Flags);
+        public static object C() => typeof(SingletonRuntime).GetField({|ERS0013:""<IsQuitting>k__BackingField""|}, Flags);
+        public static object D() => typeof(SingletonRuntime).GetMethod({|ERS0013:""OpenSession""|}, Flags);
+    }
+}");
+
+        /// <summary>
+        /// The receiver is followed through the usual ways of reaching the closed base: BaseType,
+        /// MakeGenericType, GetTypeInfo, GetType() on a singleton, and a local holding any of them.
+        /// Once the receiver is known to be the package's, generic names such as Current count.
+        /// </summary>
+        [Test]
+        public Task ERS0013_ReceiverFollowedThroughTypeOperations_IsReported() => Harness.Verify(@"
+namespace Client
+{
+    using System;
+    using System.Reflection;
+    using Consuming;
+    using EntropyReductionServices.Singletons;
+    public static class Spy
+    {
+        private const BindingFlags Flags = BindingFlags.Static | BindingFlags.NonPublic;
+        public static object A() => typeof(Bus).BaseType.GetProperty({|ERS0013:""Current""|}, Flags);
+        public static object B(Type t)
+        {
+            var closed = typeof(MonoBehaviourSingleton<>).MakeGenericType(t);
+            return closed.GetMethod({|ERS0013:""EnsureSession""|}, Flags);
+        }
+        public static object C(Bus bus) => bus.GetType().GetMethod({|ERS0013:""MaybeFindInScene""|}, Flags);
+        public static object D() => typeof(MonoBehaviourSingleton<Bus>).GetTypeInfo().GetDeclaredProperty({|ERS0013:""Current""|});
+    }
+}");
+
+        /// <summary>A constant is as good as a literal; the name is what matters.</summary>
+        [Test]
+        public Task ERS0013_ConstantName_IsReported() => Harness.Verify(@"
+namespace Client
+{
+    using System.Reflection;
+    using Consuming;
+    using EntropyReductionServices.Singletons;
+    public static class Spy
+    {
+        private const string Field = ""s_instanceSession"";
+        public static object A() =>
+            typeof(MonoBehaviourSingleton<Bus>).GetField({|ERS0013:Field|}, BindingFlags.Static | BindingFlags.NonPublic);
+    }
+}");
+
+        /// <summary>
+        /// When the receiver cannot be followed, only names nothing else plausibly declares are
+        /// reported: the s_-prefixed statics and compiler-generated backing fields. A bare
+        /// 'Current' on an unknown type is somebody else's business.
+        /// </summary>
+        [Test]
+        public Task ERS0013_UnknownReceiver_ReportsOnlyDistinctiveNames() => Harness.Verify(@"
+namespace Client
+{
+    using System;
+    using System.Reflection;
+    public static class Spy
+    {
+        private const BindingFlags Flags = BindingFlags.Static | BindingFlags.NonPublic;
+        public static object A(Type t) => t.GetField({|ERS0013:""s_instanceSession""|}, Flags);
+        public static object B(Type t) => t.GetField({|ERS0013:""<IsQuitting>k__BackingField""|}, Flags);
+        public static object C(Type t) => t.GetProperty(""Current"", Flags);
+    }
+}");
+
+        /// <summary>
+        /// Resolving the package's types by name is how an assembly reflects in without
+        /// referencing them, and in one that does reference them it serves no other purpose.
+        /// </summary>
+        [Test]
+        public Task ERS0013_PackageTypeByName_IsReported() => Harness.Verify(@"
+namespace Client
+{
+    using System;
+    using System.Reflection;
+    public static class Spy
+    {
+        public static Type A() => Type.GetType({|ERS0013:""EntropyReductionServices.Singletons.SingletonRuntime""|});
+        public static Type B(Assembly a) => a.GetType({|ERS0013:""EntropyReductionServices.Singletons.SingletonRuntime, EntropyReductionServices.Singletons""|});
+        public static Type C() => Type.GetType({|ERS0013:""EntropyReductionServices.Singletons.MonoBehaviourSingleton`1""|});
+    }
+}");
+
+        /// <summary>
+        /// Public members, protected members a subclass may call, another type's own s_instance,
+        /// a name only known at run time, and unrelated type names all stay silent.
+        /// </summary>
+        [Test]
+        public Task ERS0013_NeighbouringShapes_AreClean() => Harness.Verify(@"
+namespace Client
+{
+    using System;
+    using System.Reflection;
+    using Consuming;
+    using EntropyReductionServices.Singletons;
+    public class Other { private static Other s_instance; }
+    public static class Spy
+    {
+        private const BindingFlags Flags = BindingFlags.Static | BindingFlags.NonPublic;
+        public static object A() => typeof(Bus).GetProperty(""Instance"");
+        public static object B() => typeof(SingletonRuntime).GetProperty(""SessionId"");
+        public static object C() => typeof(Other).GetField(""s_instance"", Flags);
+        public static object D(string name) => typeof(MonoBehaviourSingleton<Bus>).GetField(name, Flags);
+        public static object E() => typeof(Bus).GetMethod(""Awake"", BindingFlags.Instance | BindingFlags.NonPublic);
+        public static Type F() => Type.GetType(""Client.Other"");
+        public static object G() => typeof(Bus).GetMethod(nameof(Bus.Stop));
+    }
+}");
     }
 }

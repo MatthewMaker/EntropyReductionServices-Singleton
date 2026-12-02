@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -22,6 +23,22 @@ namespace EntropyReductionServices.Analyzers
         // SingletonNamespaceTests pins the other end of this string.
         private const string SingletonBaseMetadataName =
             "EntropyReductionServices.Singletons.MonoBehaviourSingleton`1";
+
+        // Shares the namespace constraint above: SingletonNamespaceTests pins it.
+        private const string SingletonRuntimeMetadataName =
+            "EntropyReductionServices.Singletons.SingletonRuntime";
+
+        // The reflection entry points ERS0013 watches. Member lookups take the name first; so do
+        // the two GetType overload families that take a type name.
+        private const string SystemTypeMetadataName = "System.Type";
+        private const string TypeInfoMetadataName = "System.Reflection.TypeInfo";
+        private const string AssemblyMetadataName = "System.Reflection.Assembly";
+        private const string GetTypeName = "GetType";
+
+        private static readonly ImmutableHashSet<string> MemberLookupNames = ImmutableHashSet.Create(
+            "GetField", "GetProperty", "GetMethod", "GetMember", "GetEvent",
+            "GetDeclaredField", "GetDeclaredProperty", "GetDeclaredMethod", "GetDeclaredMethods",
+            "GetDeclaredEvent");
 
         // A singleton marks itself DontDestroyOnLoad unless this attribute gives it a Scene lifetime.
         private const string LifetimeAttributeMetadataName =
@@ -53,7 +70,8 @@ namespace EntropyReductionServices.Analyzers
                 SingletonDiagnostics.SerializationCallbackAccess,
                 SingletonDiagnostics.HideFlagsAssignment,
                 SingletonDiagnostics.MismatchedTypeArgument,
-                SingletonDiagnostics.NullComparison);
+                SingletonDiagnostics.NullComparison,
+                SingletonDiagnostics.ReflectionIntoInternals);
 
         /// <summary>
         /// The Unity and singleton types the rules test against, resolved once per compilation.
@@ -70,6 +88,10 @@ namespace EntropyReductionServices.Analyzers
             public INamedTypeSymbol SerializationReceiver;
             public INamedTypeSymbol SerializeField;
             public INamedTypeSymbol NonSerialized;
+            public INamedTypeSymbol SingletonRuntime;
+            public INamedTypeSymbol SystemType;
+            public INamedTypeSymbol TypeInfo;
+            public INamedTypeSymbol Assembly;
         }
 
         /// <summary>
@@ -98,6 +120,10 @@ namespace EntropyReductionServices.Analyzers
                     SerializationReceiver = compilation.GetTypeByMetadataName(SerializationReceiverMetadataName),
                     SerializeField = compilation.GetTypeByMetadataName(SerializeFieldMetadataName),
                     NonSerialized = compilation.GetTypeByMetadataName(NonSerializedMetadataName),
+                    SingletonRuntime = compilation.GetTypeByMetadataName(SingletonRuntimeMetadataName),
+                    SystemType = compilation.GetTypeByMetadataName(SystemTypeMetadataName),
+                    TypeInfo = compilation.GetTypeByMetadataName(TypeInfoMetadataName),
+                    Assembly = compilation.GetTypeByMetadataName(AssemblyMetadataName),
                 };
 
                 start.RegisterSyntaxNodeAction(
@@ -111,6 +137,10 @@ namespace EntropyReductionServices.Analyzers
                 start.RegisterSyntaxNodeAction(
                     ctx => AnalyzeInstanceAccess(ctx, known),
                     SyntaxKind.SimpleMemberAccessExpression);
+
+                start.RegisterSyntaxNodeAction(
+                    ctx => AnalyzeReflectionLookup(ctx, known),
+                    SyntaxKind.InvocationExpression);
 
                 // Compound forms too: 'hideFlags |= HideFlags.DontSave' is the usual spelling.
                 start.RegisterSyntaxNodeAction(
@@ -923,6 +953,141 @@ namespace EntropyReductionServices.Analyzers
 
             return null;
         }
+
+        // -----------------------------------------------------------------------------------
+        // ERS0013 — reflection into the package's internals
+        // -----------------------------------------------------------------------------------
+
+        /// <summary>What a reflection lookup's receiver is known to be.</summary>
+        private enum ReceiverKind { Unknown, Package, Other }
+
+        /// <summary>
+        /// Reports a reflection lookup whose constant name reaches a hidden member of the package
+        /// types, and a Type.GetType / Assembly.GetType call naming either type.
+        ///
+        /// Filters on the method's name before binding anything, since this runs on every
+        /// invocation in the compilation. A traced receiver decides the member case outright:
+        /// a package type reports any hidden name, any other type reports nothing. An untraced
+        /// one reports only names distinctive enough to be the package's whatever the receiver.
+        /// </summary>
+        private static void AnalyzeReflectionLookup(SyntaxNodeAnalysisContext context, KnownTypes known)
+        {
+            var invocation = (InvocationExpressionSyntax)context.Node;
+            if (!(invocation.Expression is MemberAccessExpressionSyntax callee)) return;
+
+            var methodName = callee.Name.Identifier.ValueText;
+            var isTypeName = methodName == GetTypeName;
+            if (!isTypeName && !MemberLookupNames.Contains(methodName)) return;
+
+            var arguments = invocation.ArgumentList.Arguments;
+            if (arguments.Count == 0) return;
+
+            var constant = context.SemanticModel.GetConstantValue(arguments[0].Expression, context.CancellationToken);
+            if (!constant.HasValue || !(constant.Value is string name)) return;
+
+            if (!(context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol method)) return;
+            var declaredOn = method.ContainingType;
+
+            if (isTypeName)
+            {
+                if (!IsAny(declaredOn, known.SystemType, known.Assembly)) return;
+                if (!NamesPackageType(name)) return;
+            }
+            else
+            {
+                if (!IsAny(declaredOn, known.SystemType, known.TypeInfo)) return;
+                if (!SingletonInternals.MemberNames.Contains(name)) return;
+
+                var receiver = Classify(
+                    ResolveReflectedType(callee.Expression, context.SemanticModel, known, context.CancellationToken, 0),
+                    known);
+                if (receiver == ReceiverKind.Other) return;
+                if (receiver == ReceiverKind.Unknown && !SingletonInternals.IsDistinctive(name)) return;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                SingletonDiagnostics.ReflectionIntoInternals,
+                arguments[0].Expression.GetLocation(),
+                name));
+        }
+
+        /// <summary>True when <paramref name="type"/> is one of the two given types.</summary>
+        private static bool IsAny(INamedTypeSymbol type, INamedTypeSymbol first, INamedTypeSymbol second) =>
+            SymbolEqualityComparer.Default.Equals(type, first) || SymbolEqualityComparer.Default.Equals(type, second);
+
+        /// <summary>
+        /// True when a type-name string names SingletonRuntime or the singleton base, with or
+        /// without generic arguments ('[[...]]') or an assembly qualifier (', Assembly').
+        /// </summary>
+        private static bool NamesPackageType(string typeName)
+        {
+            var end = typeName.IndexOfAny(new[] { ',', '[' });
+            var bare = (end < 0 ? typeName : typeName.Substring(0, end)).Trim();
+            return bare == SingletonRuntimeMetadataName || bare == SingletonBaseMetadataName;
+        }
+
+        /// <summary>
+        /// Works out which type a System.Type expression stands for, or null when it cannot tell.
+        /// Follows typeof, BaseType, MakeGenericType, GetGenericTypeDefinition, GetTypeInfo, and a
+        /// local's initializer. GetType() on an object counts only when its static type is a
+        /// singleton, since otherwise its run-time type could be anything, singletons included.
+        /// Depth-limited so a local initialised from itself cannot loop.
+        /// </summary>
+        private static ITypeSymbol ResolveReflectedType(
+            ExpressionSyntax expression, SemanticModel model, KnownTypes known, CancellationToken cancellationToken, int depth)
+        {
+            if (depth > 8) return null;
+            while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+
+            switch (expression)
+            {
+                case TypeOfExpressionSyntax typeOf:
+                    return model.GetTypeInfo(typeOf.Type, cancellationToken).Type;
+
+                case MemberAccessExpressionSyntax member when member.Name.Identifier.ValueText == "BaseType":
+                    return ResolveReflectedType(member.Expression, model, known, cancellationToken, depth + 1)?.BaseType;
+
+                case InvocationExpressionSyntax call when call.Expression is MemberAccessExpressionSyntax inner:
+                    switch (inner.Name.Identifier.ValueText)
+                    {
+                        case "MakeGenericType":
+                        case "GetGenericTypeDefinition":
+                        case "GetTypeInfo":
+                            return ResolveReflectedType(inner.Expression, model, known, cancellationToken, depth + 1);
+                        case GetTypeName when call.ArgumentList.Arguments.Count == 0:
+                            var staticType = model.GetTypeInfo(inner.Expression, cancellationToken).Type;
+                            return Classify(staticType, known) == ReceiverKind.Package ? staticType : null;
+                        default:
+                            return null;
+                    }
+
+                case IdentifierNameSyntax identifier
+                    when model.GetSymbolInfo(identifier, cancellationToken).Symbol is ILocalSymbol local &&
+                         local.DeclaringSyntaxReferences.Length == 1 &&
+                         local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is VariableDeclaratorSyntax declarator &&
+                         declarator.Initializer != null:
+                    return ResolveReflectedType(declarator.Initializer.Value, model, known, cancellationToken, depth + 1);
+
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Package for SingletonRuntime, the singleton base and anything derived from it; Other
+        /// for any other concrete type; Unknown when there is no type or it is a type parameter.
+        /// </summary>
+        private static ReceiverKind Classify(ITypeSymbol type, KnownTypes known)
+        {
+            if (!(type is INamedTypeSymbol named)) return ReceiverKind.Unknown;
+
+            if (SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, known.SingletonRuntime) ||
+                DerivesFrom(named, known.SingletonBase))
+                return ReceiverKind.Package;
+
+            return ReceiverKind.Other;
+        }
+
 
         /// <summary>
         /// True when the type or any of its bases is a construction of the given open generic

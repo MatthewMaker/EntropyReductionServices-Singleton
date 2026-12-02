@@ -6,6 +6,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **ERS0013: reaching the singleton's internals through reflection.** A consuming test suite swapped
+  the cached instance, overrode the edit-mode policy and faked a quit by reflecting into
+  `s_instance`, `s_instanceSession`, `s_editModePolicy` and `IsQuitting`'s backing field. Those
+  names are not part of the package's surface, and a lookup that stops matching fails at run time,
+  not at compile time. Reported when a `Type`/`TypeInfo` member lookup names a hidden member of
+  `MonoBehaviourSingleton<T>` or `SingletonRuntime` with a constant, and when `Type.GetType` or
+  `Assembly.GetType` names either type. Ships as a warning.
+
 ## [4.0.1]
 
 ### Fixed

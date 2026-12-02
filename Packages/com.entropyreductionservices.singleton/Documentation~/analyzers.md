@@ -1,6 +1,6 @@
 # Singleton analyzers
 
-Eleven rules enforcing [the contract](contract.md). They ship
+Twelve rules enforcing [the contract](contract.md). They ship
 as `Runtime/Analyzers/ERS.Singleton.Analyzers.dll` and apply to this package's assembly **and to
 every assembly that references it** — that scoping is Unity's documented behaviour for an analyzer
 sitting in or under a folder containing an `.asmdef`, and it is why the DLL lives beside the
@@ -20,6 +20,7 @@ manifest entries, nothing copied into their `Assets` folder.
 | ERS0009 | Warning | Do not set `hideFlags` on a singleton |
 | ERS0011 | Warning | A singleton's type argument must be the type itself |
 | ERS0012 | Warning | Do not compare a singleton's `Instance` to null |
+| ERS0013 | Warning | Do not reach the singleton's internals through reflection |
 
 Every rule is a warning by default. ERS0001 and ERS0004 describe outright breakage and would
 justify errors, but these rules arrive with your first reference to the package rather than by
@@ -321,6 +322,42 @@ where the read creates a replacement nobody needed.
 `is not null` — which test the reference rather than the overload, so they are wrong in teardown
 too. Comparing a member of the instance (`AudioBus.Instance.Clip == null`), comparing against
 anything other than `null`, and comparing a local copy are not.
+
+<a id="ers0013"></a>
+
+## ers0013 — do not reach the internals through reflection
+
+`MonoBehaviourSingleton<T>` and `SingletonRuntime` are a black box. Their private and internal
+members are renamed, retyped and removed between releases, and a reflection lookup that stops
+matching still compiles: it fails at run time, in whichever test happened to lean on it.
+
+```csharp
+typeof(MonoBehaviourSingleton<Radio>).GetField("s_instance", flags);               // ERS0013
+typeof(SingletonRuntime).GetField("<IsQuitting>k__BackingField", flags);          // ERS0013
+typeof(Radio).BaseType.GetProperty("Current", flags);                              // ERS0013
+Type.GetType("EntropyReductionServices.Singletons.SingletonRuntime");             // ERS0013
+```
+
+Reach the state through the public surface instead. To get a singleton into a test, author the
+component and let its `Awake` claim the slot, then destroy it in teardown. To test against an
+authored instance in edit mode, use `[SingletonEditMode(FindOnly)]`. To exercise teardown, drive a
+real one — a single-mode scene load, asserting from the component's own `OnDisable` or `OnDestroy`.
+If a test needs a state none of that reaches, ask for a public member that covers the case rather
+than reflecting around the package.
+
+Reported when `GetField`, `GetProperty`, `GetMethod`, `GetMember` or `GetEvent` on `Type` (or a
+`GetDeclared*` method on `TypeInfo`) is given a constant naming a hidden member of either type, and
+when `Type.GetType` or `Assembly.GetType` is given either type's full name. The receiver is
+followed through `typeof`, `BaseType`, `MakeGenericType`, `GetGenericTypeDefinition`,
+`GetTypeInfo`, `GetType()` on a singleton, and a local holding any of those. When it leads to a
+package type every hidden name counts; when it leads to another type nothing does, so a hand-rolled
+singleton's own `s_instance` is not reported. When it cannot be followed, only the `s_`-prefixed
+statics and compiler-generated backing fields are reported, since other types may declare names
+such as `Current`. Public members and the protected members a subclass overrides are not reported,
+and neither is a name only known at run time.
+
+Like every rule here it applies to assemblies that reference the package. An assembly that reaches
+in by name without referencing it is outside its reach.
 
 ## Retuning severities
 

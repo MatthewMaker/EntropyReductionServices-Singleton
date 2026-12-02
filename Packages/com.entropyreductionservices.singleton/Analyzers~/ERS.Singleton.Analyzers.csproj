@@ -61,6 +61,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- InternalMemberListTests compares SingletonInternals.MemberNames with the runtime source. -->
+    <InternalsVisibleTo Include="ERS.Singleton.Analyzers.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Release tracking satisfies RS2008 and gives the rule set a changelog. -->
     <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />

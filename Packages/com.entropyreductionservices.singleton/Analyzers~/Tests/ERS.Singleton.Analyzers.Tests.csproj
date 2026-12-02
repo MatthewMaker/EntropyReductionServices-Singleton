@@ -83,6 +83,11 @@
       <_Parameter1>AnalyzerDocsPath</_Parameter1>
       <_Parameter2>$(MSBuildThisFileDirectory)../../Documentation~/analyzers.md</_Parameter2>
     </AssemblyAttribute>
+    <!-- Handed to InternalMemberListTests, which pins ERS0013's name list to the runtime source. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RuntimeSourcePath</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)../../Runtime/MonoBehaviourSingleton.cs</_Parameter2>
+    </AssemblyAttribute>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>ShippedReleasesPath</_Parameter1>
       <_Parameter2>$(MSBuildThisFileDirectory)../AnalyzerReleases.Shipped.md</_Parameter2>

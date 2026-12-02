@@ -228,6 +228,25 @@ namespace EntropyReductionServices.Analyzers
                          "== overload and so are wrong in teardown too.");
 
         /// <summary>
+        /// ERS0013 — reaching the package's hidden members, or its types by name, through
+        /// reflection. The package changes those freely between versions, and a reflection lookup
+        /// that stops matching fails at run time, in whichever test happened to depend on it.
+        /// </summary>
+        public static readonly DiagnosticDescriptor ReflectionIntoInternals = Rule(
+            id: "ERS0013",
+            title: "Do not reach the singleton's internals through reflection",
+            messageFormat: "'{0}' reaches into the singleton package by reflection; use its public " +
+                           "members instead, or ask the package for one that covers this case",
+            description: "MonoBehaviourSingleton and SingletonRuntime are a black box: their private " +
+                         "and internal members can be renamed, retyped or removed in any release, " +
+                         "and a reflection lookup that stops matching compiles cleanly and fails " +
+                         "at run time. Reported when a Type or TypeInfo member lookup names a hidden " +
+                         "member of either type with a constant, and when Type.GetType or " +
+                         "Assembly.GetType names either type. Where the receiver cannot be traced " +
+                         "to a package type, only the s_-prefixed statics and backing fields are " +
+                         "reported, since other types may declare the generic names.");
+
+        /// <summary>
         /// ERS0005 — declaring Awake/OnDestroy without 'override' in a singleton subclass, which
         /// hides the base method. Unity invokes the most-derived declaration, so the base logic
         /// silently never runs — the same end state as ERS0001, reached by a different mistake.

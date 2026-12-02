@@ -132,6 +132,10 @@ more than managed state still does — via `IsAvailable` or `TryGetInstance`, ne
   validator reports it.
 - **Unguarded `OnDestroy` / `OnApplicationQuit` access to a `UnityEngine` member** of the
   singleton. Your own members are fine there. ERS0003. See [Teardown](#teardown).
+- **Reflecting into the package's internals**, tests included. `MonoBehaviourSingleton<T>` and
+  `SingletonRuntime` are a black box: nothing outside the package should depend on their private
+  or internal members, which change between releases. A state the public surface cannot reach is a
+  case for a new public member, not for reflection. ERS0013.
 
 ## Side effects of touching Instance
 
