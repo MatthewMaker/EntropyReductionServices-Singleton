@@ -41,6 +41,10 @@ this contract a compiler can check.
 
 - The cache is never stale: not across play sessions (session id), and not across native
   destruction, where Unity's "fake null" is collapsed to a real null on read.
+- Returning to edit mode closes the play session, with or without a domain reload: `IsQuitting`
+  clears and the play session's destroyed component is no longer handed back. Leaving play mode
+  fires `Application.quitting` but reloads nothing, so the Editor assembly opens a new session on
+  `EnteredEditMode`.
 - Duplicate resolution is deterministic — scene build index, then hierarchy path — so the same
   scene yields the same winner every run, and every loser is logged with its full path.
 - `MaybeFindInScene` never adopts an instance whose scene is being unloaded.

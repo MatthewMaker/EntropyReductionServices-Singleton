@@ -6,6 +6,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Edit mode no longer behaves as teardown after leaving Play mode.** Leaving Play mode fires
+  `Application.quitting`, which set `SingletonRuntime.IsQuitting`, and only the next entry to Play
+  mode or a domain reload cleared it. Until then every edit-mode `Instance` read skipped the scene
+  search, created nothing and returned the destroyed play-session component. The Editor assembly now
+  opens a new session on `EnteredEditMode`: `IsQuitting` and the scene-unload window clear, and
+  `SessionId` advances.
+
 ## [4.0.0]
 
 ### Added

@@ -30,8 +30,11 @@ using Object = UnityEngine.Object;
 // ReSharper disable UnusedMember.Global
 
 // FramePromoted is internal so it stays out of every consumer's completion list; the PlayMode
-// suite still pins its value.
+// suite still pins its value. The Editor assembly reopens a session on the return to edit mode
+// (SingletonPlayModeExit), and the EditMode suite simulates the quit that return follows.
 [assembly: InternalsVisibleTo("EntropyReductionServices.Singletons.PlayModeTests")]
+[assembly: InternalsVisibleTo("EntropyReductionServices.Singletons.Editor")]
+[assembly: InternalsVisibleTo("EntropyReductionServices.Singletons.Tests")]
 
 namespace EntropyReductionServices.Singletons
 {
@@ -181,13 +184,18 @@ namespace EntropyReductionServices.Singletons
     /// sessions, which used to leave `applicationIsQuitting == true` forever and permanently break
     /// every singleton on the second play session.
     ///
-    /// SessionId is bumped at SubsystemRegistration (earliest runtime hook, before any Awake).
+    /// SessionId is bumped at SubsystemRegistration (earliest runtime hook, before any Awake), and
+    /// again by the Editor assembly when the editor returns to edit mode, since leaving play mode
+    /// fires Application.quitting but never reloads the domain.
     /// Generic singletons compare the session their cached instance was captured in against this
     /// value and discard anything stale, which is equivalent to a static reset without reflection.
     /// </summary>
     public static class SingletonRuntime
     {
-        /// <summary>Monotonic id for the current play session. Changes on every entry to play mode.</summary>
+        /// <summary>
+        /// Monotonic id for the current session. Changes on every entry to play mode and, in the
+        /// editor, on every return to edit mode.
+        /// </summary>
         public static int SessionId { get; private set; }
 
         /// <summary>
@@ -291,15 +299,26 @@ namespace EntropyReductionServices.Singletons
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void BeginSession()
         {
-            SessionId++;
-            IsQuitting = false;
-            s_unloadFrame = -1;
-            s_unloadingScene = default;
+            OpenSession();
             Application.quitting -= OnQuitting;
             Application.quitting += OnQuitting;
         }
 
-        private static void OnQuitting() => IsQuitting = true;
+        /// <summary>
+        /// Starts a fresh session: every singleton's cache, tombstone included, goes stale on its
+        /// next read, and both teardown windows close. Called on entry to play mode and, from the
+        /// Editor assembly, on the return to edit mode.
+        /// </summary>
+        internal static void OpenSession()
+        {
+            SessionId++;
+            IsQuitting = false;
+            s_unloadFrame = -1;
+            s_unloadingScene = default;
+        }
+
+        /// <summary>Application.quitting handler. Internal so the EditMode suite can simulate a quit.</summary>
+        internal static void OnQuitting() => IsQuitting = true;
     }
 
     /// <summary>

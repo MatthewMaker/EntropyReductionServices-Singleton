@@ -194,4 +194,9 @@ namespace EntropyReductionServices.Singletons.Tests
     {
         internal static TombstoneUnityEquality Exposed => LastKnown;
     }
+
+    [ExecuteAlways]
+    internal class EditModeReturnProbe : MonoBehaviourSingleton<EditModeReturnProbe>
+    {
+    }
 }

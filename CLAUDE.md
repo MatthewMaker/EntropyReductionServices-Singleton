@@ -251,8 +251,11 @@ result, so check that job like the others.
 - **Test probes are one type per test.** The singleton cache is a static on the closed generic
   type and the whole run shares one domain, so two tests sharing a probe type see each other's
   state. EditMode probes need `[ExecuteAlways]` for `Awake`/`OnDestroy` to run outside play mode.
-- **Teardown windows cannot be simulated from a test.** `SingletonRuntime.IsQuitting` is driven by
-  `Application.quitting` and has no setter; the scene-unload window is a frame stamp that opens
+- **Teardown windows are hard to simulate from a test.** `SingletonRuntime.IsQuitting` is driven by
+  `Application.quitting` and has no public setter. The EditMode suite can raise it through the
+  internal `SingletonRuntime.OnQuitting()` and clear it through
+  `SingletonPlayModeExit.OnPlayModeStateChanged(EnteredEditMode)`, and must always clear it in
+  teardown, because the whole run shares one domain. The scene-unload window is a frame stamp that opens
   only while the active scene is unloading, and a test resuming after a load or unload is already
   on a later frame. Assert from inside a probe's own `OnDestroy` instead — see
   `Tests/PlayMode/SceneChangeTests.cs`. Only a single-mode load opens that window, so those tests
