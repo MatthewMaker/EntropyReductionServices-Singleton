@@ -6,6 +6,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [4.0.1]
+
 ### Fixed
 
 - **Edit mode no longer behaves as teardown after leaving Play mode.** Leaving Play mode fires
