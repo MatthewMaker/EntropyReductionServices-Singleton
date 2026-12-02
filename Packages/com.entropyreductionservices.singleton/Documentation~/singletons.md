@@ -332,9 +332,9 @@ break in a build with these on. Don't match singletons by name.
 
 ## Enforcement
 
-Eleven Roslyn analyzers ship with the package and apply automatically to any assembly referencing it,
+Twelve Roslyn analyzers ship with the package and apply automatically to any assembly referencing it,
 covering the rules above that are checkable: the required `base.Awake()` and its position, field
 caching, unguarded teardown access, `?.` on `Instance`, construction-time and
 serialization-callback access, `Awake` declared without `override`, `hideFlags` set on a
-singleton, a type argument that is not the type itself, and `Instance` compared to null. See
-[analyzers.md](analyzers.md).
+singleton, a type argument that is not the type itself, `Instance` compared to null, and
+reflection into the package's internals. See [analyzers.md](analyzers.md).

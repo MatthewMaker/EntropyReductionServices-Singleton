@@ -25,5 +25,6 @@
     <Rule Id="ERS0009" Action="Warning" />
     <Rule Id="ERS0011" Action="Error" />
     <Rule Id="ERS0012" Action="Warning" />
+    <Rule Id="ERS0013" Action="Warning" />
   </Rules>
 </RuleSet>

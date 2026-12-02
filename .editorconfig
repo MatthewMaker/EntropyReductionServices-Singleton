@@ -49,3 +49,4 @@ dotnet_diagnostic.ERS0008.severity = error       # lazy Instance read from a ser
 dotnet_diagnostic.ERS0009.severity = warning     # hideFlags set on a singleton
 dotnet_diagnostic.ERS0011.severity = error       # type argument is not the type itself
 dotnet_diagnostic.ERS0012.severity = warning     # Instance compared to null
+dotnet_diagnostic.ERS0013.severity = warning     # reflection into the package's internals
