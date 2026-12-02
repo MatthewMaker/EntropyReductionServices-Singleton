@@ -98,6 +98,12 @@ a broken package if skipped:
    signed. There is no dry run: the `release` environment accepts only `v*` tags, so the first
    run of any change to the workflow is a real release.
 
+   If a pushed tag never starts a run (an Actions outage dropped the event for v4.0.1), start it by
+   hand on the tag: `gh workflow run release.yml --ref vX.Y.Z`. The same works to finish a partial
+   release. A second run for a tag reuses the published GitHub Release asset rather than signing
+   again, so it either fills the gaps with the same bytes or does nothing. This only works for tags
+   cut after the trigger was added, since a dispatched run uses the workflow file as of the tag.
+
    `VERDACCIO_TOKEN` is a JWT from Verdaccio's GitHub OAuth login and expires a year after it is
    issued. The Verdaccio job prints its expiry date, warns within 30 days of it, and fails once it
    has passed. To renew: log in to Verdaccio again, then
@@ -273,7 +279,7 @@ result, so check that job like the others.
   and the single shareable `Default.ruleset` must sit in an `Assets` root that a UPM package does
   not have. They are generated rather than hand-synced — see Analyzer severities above.
 - **Three workflows.** `analyzer.yml` runs on pushes to `main`, `v*` tags, pull requests and manual
-  dispatch. `release.yml` runs on `v*` tags. `ci.yml` (the Unity job) runs on pushes to `main`,
+  dispatch. `release.yml` runs on `v*` tags, and by hand on one (`--ref vX.Y.Z`). `ci.yml` (the Unity job) runs on pushes to `main`,
   tags and manual dispatch. OpenUPM is gated by the `OPENUPM_ENABLED` repository variable rather
   than a disabled workflow; it has been on since 3.0.0, the first version OpenUPM built.
   `.github/dependabot.yml` opens a weekly grouped PR moving the SHA-pinned actions forward.
