@@ -73,7 +73,8 @@ namespace EntropyReductionServices.Analyzers
                          "anything that is not a Component, serialized fields, and fields holding " +
                          "a singleton with a Scene lifetime. A private, non-serialized field on a " +
                          "Component holding a singleton with the default Application lifetime " +
-                         "cannot outlive it and is not reported, and neither is a local variable.");
+                         "cannot outlive it and is not reported, and neither is a local variable or a " +
+                         "value computed from the instance, such as one of its members or a comparison.");
 
         /// <summary>
         /// ERS0003 — dereferencing Instance during teardown, where it returns the destroyed component.
@@ -203,6 +204,47 @@ namespace EntropyReductionServices.Analyzers
                          "to Bar or destroys itself as a duplicate of Bar, and Foo.Instance returns " +
                          "a Bar. Reported wherever the type argument reaches the singleton base, " +
                          "including through an intermediate generic base class.");
+
+        /// <summary>
+        /// ERS0012 — comparing a singleton's Instance to null. Outside teardown the accessor
+        /// resolves, creates, or throws, so the comparison is constant; and because it is a read,
+        /// it creates the singleton it appears to be asking about. IsAvailable gives the answer
+        /// the comparison was written to get, without the side effect.
+        /// </summary>
+        public static readonly DiagnosticDescriptor NullComparison = Rule(
+            id: "ERS0012",
+            title: "Do not compare a singleton's Instance to null",
+            messageFormat: "'{0}.Instance' is never null outside teardown, and reading it resolves " +
+                           "or creates the singleton; test '{1}' instead",
+            description: "A singleton's Instance returns a live singleton or throws while the " +
+                         "application is running, so 'Instance == null' is never true there and " +
+                         "'Instance != null' never false. The read is not free either: it searches " +
+                         "the scene and may create a GameObject, so a check written to ask whether " +
+                         "the singleton exists brings it into existence. IsAvailable answers whether " +
+                         "Instance would succeed, matching '!= null' in teardown as well, without " +
+                         "resolving anything; Exists and TryGetInstance answer whether one exists " +
+                         "right now. Reported for '==' and '!=' against a null literal and for " +
+                         "'is null' and 'is not null', which test the reference rather than Unity's " +
+                         "== overload and so are wrong in teardown too.");
+
+        /// <summary>
+        /// ERS0013 — reaching the package's hidden members, or its types by name, through
+        /// reflection. The package changes those freely between versions, and a reflection lookup
+        /// that stops matching fails at run time, in whichever test happened to depend on it.
+        /// </summary>
+        public static readonly DiagnosticDescriptor ReflectionIntoInternals = Rule(
+            id: "ERS0013",
+            title: "Do not reach the singleton's internals through reflection",
+            messageFormat: "'{0}' reaches into the singleton package by reflection; use its public " +
+                           "members instead, or ask the package for one that covers this case",
+            description: "MonoBehaviourSingleton and SingletonRuntime are a black box: their private " +
+                         "and internal members can be renamed, retyped or removed in any release, " +
+                         "and a reflection lookup that stops matching compiles cleanly and fails " +
+                         "at run time. Reported when a Type or TypeInfo member lookup names a hidden " +
+                         "member of either type with a constant, and when Type.GetType or " +
+                         "Assembly.GetType names either type. Where the receiver cannot be traced " +
+                         "to a package type, only the s_-prefixed statics and backing fields are " +
+                         "reported, since other types may declare the generic names.");
 
         /// <summary>
         /// ERS0005 — declaring Awake/OnDestroy without 'override' in a singleton subclass, which

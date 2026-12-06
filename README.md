@@ -135,15 +135,16 @@ Both routes give a versioned, resolvable dependency that upgrades and rolls back
 
 ## Analyzers
 
-Ten Roslyn rules ship with the package and apply to your assembly automatically once it
+Twelve Roslyn rules ship with the package and apply to your assembly automatically once it
 references `EntropyReductionServices.Singletons` — no asset labels, no manifest entries, nothing
 copied into your `Assets` folder. They catch the contract violations that are statically
 checkable: a missing or misplaced `base.Awake()`, caching `Instance` in a field, unguarded teardown
 access, `?.` on `Instance`, access during `MonoBehaviour` construction or a serialization
-callback, `Awake` declared without `override`, `hideFlags` set on a singleton, and a type
-argument that is not the type itself.
+callback, `Awake` declared without `override`, `hideFlags` set on a singleton, a type argument
+that is not the type itself, `Instance` compared to null, and reflection into the package's
+internals.
 
-All ten ship as warnings, because they arrive with your first reference to the package rather
+All twelve ship as warnings, because they arrive with your first reference to the package rather
 than by opt-in and should not break a build you did not ask to have linted. Escalating them in
 your own project is a three-line `Default.ruleset`. See
 [analyzers.md](Packages/com.entropyreductionservices.singleton/Documentation~/analyzers.md).
@@ -173,7 +174,7 @@ work, since nothing here uses an API newer than 2021.3, but they are not tested 
 claimed.
 
 CI runs the EditMode and PlayMode suites on the floor, 6000.3.24f1, on every push to `main` and
-every tag. Each release is also gated by a local run on the project's own editor (6000.5).
+every tag. Each release is also gated by a local run on the project's own editor (6000.6).
 
 The analyzer targets `netstandard2.0` against Microsoft.CodeAnalysis.CSharp 3.8. Unity 6
 documentation specifies Roslyn 4.3, but an analyzer built against older Roslyn loads on newer

@@ -59,4 +59,10 @@ namespace EntropyReductionServices.Singletons
         public static T Instance { get { return null; } }
         protected virtual void Awake() { }
     }
+
+    public static class SingletonRuntime
+    {
+        public static int SessionId { get; private set; }
+        public static bool IsQuitting { get; private set; }
+    }
 }

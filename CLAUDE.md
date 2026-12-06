@@ -8,7 +8,7 @@ A Unity project whose only real content is the embedded package at
 `Packages/com.entropyreductionservices.singleton/`. The surrounding project exists so the package
 can be opened, compiled and tested by a real editor — it is a test harness, not an application.
 
-The package ships two things: the singleton base class in `Runtime/`, and ten Roslyn analyzers
+The package ships two things: the singleton base class in `Runtime/`, and twelve Roslyn analyzers
 that enforce their contract in *consuming* assemblies.
 
 ## Branching and releases
@@ -39,7 +39,7 @@ Use it only when the runtime code matches a commit whose suites you have already
 message records that they were skipped.
 
 It is a local script rather than a workflow because its Unity suites run on the project's own
-editor (6000.5), while CI runs them only on the 6000.3 floor. It refuses to start unless the tree is clean, `main` matches `origin/main`, a
+editor (6000.6), while CI runs them only on the 6000.3 floor. It refuses to start unless the tree is clean, `main` matches `origin/main`, a
 matching Unity editor is installed (unless `--skip-unity`; it asks `unity editors --installed`,
 or takes an explicit `UNITY=/path/to/editor`), and `CHANGELOG.md` has an `## [Unreleased]` heading to
 promote. Rules still sitting in `AnalyzerReleases.Unshipped.md` are not a blocker — the script
@@ -97,6 +97,12 @@ a broken package if skipped:
    assuming — a tag whose version does not match `package.json` is rejected before anything is
    signed. There is no dry run: the `release` environment accepts only `v*` tags, so the first
    run of any change to the workflow is a real release.
+
+   If a pushed tag never starts a run (an Actions outage dropped the event for v4.0.1), start it by
+   hand on the tag: `gh workflow run release.yml --ref vX.Y.Z`. The same works to finish a partial
+   release. A second run for a tag reuses the published GitHub Release asset rather than signing
+   again, so it either fills the gaps with the same bytes or does nothing. This only works for tags
+   cut after the trigger was added, since a dispatched run uses the workflow file as of the tag.
 
    `VERDACCIO_TOKEN` is a JWT from Verdaccio's GitHub OAuth login and expires a year after it is
    issued. The Verdaccio job prints its expiry date, warns within 30 days of it, and fails once it
@@ -251,8 +257,11 @@ result, so check that job like the others.
 - **Test probes are one type per test.** The singleton cache is a static on the closed generic
   type and the whole run shares one domain, so two tests sharing a probe type see each other's
   state. EditMode probes need `[ExecuteAlways]` for `Awake`/`OnDestroy` to run outside play mode.
-- **Teardown windows cannot be simulated from a test.** `SingletonRuntime.IsQuitting` is driven by
-  `Application.quitting` and has no setter; the scene-unload window is a frame stamp that opens
+- **Teardown windows are hard to simulate from a test.** `SingletonRuntime.IsQuitting` is driven by
+  `Application.quitting` and has no public setter. The EditMode suite can raise it through the
+  internal `SingletonRuntime.OnQuitting()` and clear it through
+  `SingletonPlayModeExit.OnPlayModeStateChanged(EnteredEditMode)`, and must always clear it in
+  teardown, because the whole run shares one domain. The scene-unload window is a frame stamp that opens
   only while the active scene is unloading, and a test resuming after a load or unload is already
   on a later frame. Assert from inside a probe's own `OnDestroy` instead — see
   `Tests/PlayMode/SceneChangeTests.cs`. Only a single-mode load opens that window, so those tests
@@ -270,7 +279,7 @@ result, so check that job like the others.
   and the single shareable `Default.ruleset` must sit in an `Assets` root that a UPM package does
   not have. They are generated rather than hand-synced — see Analyzer severities above.
 - **Three workflows.** `analyzer.yml` runs on pushes to `main`, `v*` tags, pull requests and manual
-  dispatch. `release.yml` runs on `v*` tags. `ci.yml` (the Unity job) runs on pushes to `main`,
+  dispatch. `release.yml` runs on `v*` tags, and by hand on one (`--ref vX.Y.Z`). `ci.yml` (the Unity job) runs on pushes to `main`,
   tags and manual dispatch. OpenUPM is gated by the `OPENUPM_ENABLED` repository variable rather
   than a disabled workflow; it has been on since 3.0.0, the first version OpenUPM built.
   `.github/dependabot.yml` opens a weekly grouped PR moving the SHA-pinned actions forward.

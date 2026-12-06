@@ -4,8 +4,8 @@ namespace EntropyReductionServices.Singletons.Tests
 {
     /// <summary>
     /// SingletonRuntime is what makes the cache non-stale across play sessions. A domain-bound
-    /// EditMode test cannot cross a session boundary, so this covers only the invariants that
-    /// hold within one.
+    /// EditMode test cannot cross a play session boundary, so this covers only the invariants that
+    /// hold within one. The return to edit mode is covered by SingletonEditModeReturnTests.
     /// </summary>
     public class SingletonRuntimeTests
     {

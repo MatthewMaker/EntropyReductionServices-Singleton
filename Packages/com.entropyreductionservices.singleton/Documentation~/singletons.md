@@ -147,7 +147,8 @@ private void OnDisable()
 The limit is worth knowing. That reference is a destroyed `UnityEngine.Object`, so anything
 reaching the native peer — `transform`, `gameObject`, `enabled`, `StartCoroutine` — raises
 `MissingReferenceException`. Unity's `==` overload still reports it as null, so `!= null` checks
-keep the meaning they always had — but **`?.` does not**. `?.` tests the reference rather than
+keep the meaning they always had (ERS0012 still prefers `IsAvailable`, which says the same thing
+without resolving) — but **`?.` does not**. `?.` tests the reference rather than
 consulting the overload, and the destroyed component is a live C# object, so the call goes through.
 It reads as a guard and is not one; ERS0003 reports it. So teardown code that
 touches more than managed state — `OnDestroy`, `OnApplicationQuit`, coroutine cleanup,
@@ -206,6 +207,26 @@ your singletons during loading, not mid-session on device.
 
 If the lazy path creates the instance, that instance's own `Awake` runs re-entrantly inside your
 `Instance` call. Code in `Awake` that reads `Instance` again will see it already assigned.
+
+**Starting at launch.** A singleton that something reads needs no bootstrap: the first read
+creates it, and singletons that read each other in `Awake` come up in dependency order on their
+own. One that nothing reads — a keep-awake controller, an always-on overlay — is never created that
+way. Have it start itself:
+
+```csharp
+public class KeepAwake : MonoBehaviourSingleton<KeepAwake>
+{
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void StartAtLaunch() => _ = Instance;
+}
+```
+
+Unity does not run `[RuntimeInitializeOnLoadMethod]` on generic types, so the base class cannot do
+this for you, but the concrete subclass is not generic. `AfterSceneLoad` runs once the first scene's
+`Awake`s have, so an instance authored into that scene is found rather than duplicated. It runs
+only on entering play mode and in a player, never in edit mode. Prefer this over a central
+`EnsureManagersExist()`: the list goes stale, and it creates every manager whether or not anything
+uses it.
 
 **Duplicates** are resolved deterministically: sorted by scene build index, then by hierarchy path,
 so the same scene produces the same winner on every run. The losers are logged with their full
@@ -311,8 +332,9 @@ break in a build with these on. Don't match singletons by name.
 
 ## Enforcement
 
-Ten Roslyn analyzers ship with the package and apply automatically to any assembly referencing it,
+Twelve Roslyn analyzers ship with the package and apply automatically to any assembly referencing it,
 covering the rules above that are checkable: the required `base.Awake()` and its position, field
 caching, unguarded teardown access, `?.` on `Instance`, construction-time and
 serialization-callback access, `Awake` declared without `override`, `hideFlags` set on a
-singleton, and a type argument that is not the type itself. See [analyzers.md](analyzers.md).
+singleton, a type argument that is not the type itself, `Instance` compared to null, and
+reflection into the package's internals. See [analyzers.md](analyzers.md).

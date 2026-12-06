@@ -52,4 +52,16 @@ namespace Probe
     }
 
     public class Ers0011 : MonoBehaviourSingleton<Bus> { }       // ERS0011 (type argument is not itself)
+
+    public class Ers0012 : UnityEngine.MonoBehaviour
+    {
+        private bool Exists() => Bus.Instance != null;           // ERS0012 (Instance compared to null)
+    }
+
+    public static class Ers0013
+    {
+        public static object Peek() =>                           // ERS0013 (reflection into internals)
+            typeof(MonoBehaviourSingleton<Bus>).GetField("s_instance",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+    }
 }

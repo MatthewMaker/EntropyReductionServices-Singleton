@@ -41,6 +41,10 @@ this contract a compiler can check.
 
 - The cache is never stale: not across play sessions (session id), and not across native
   destruction, where Unity's "fake null" is collapsed to a real null on read.
+- Returning to edit mode closes the play session, with or without a domain reload: `IsQuitting`
+  clears and the play session's destroyed component is no longer handed back. Leaving play mode
+  fires `Application.quitting` but reloads nothing, so the Editor assembly opens a new session on
+  `EnteredEditMode`.
 - Duplicate resolution is deterministic — scene build index, then hierarchy path — so the same
   scene yields the same winner every run, and every loser is logged with its full path.
 - `MaybeFindInScene` never adopts an instance whose scene is being unloaded.
@@ -72,7 +76,7 @@ What that buys you and what it does not:
 |---|---|
 | Plain C# members on the returned object | Work. Lists, dictionaries, events, plain fields. |
 | Members declared by `UnityEngine` | Throw `MissingReferenceException`: `transform`, `gameObject`, `enabled`, `StartCoroutine`. ERS0003 reports these, and only these. |
-| `Instance != null` | Unchanged. Unity's `==` overload still reports the tombstone as null. |
+| `Instance != null` | Unchanged. Unity's `==` overload still reports the tombstone as null. ERS0012 still reports it: `IsAvailable` gives the same answer without resolving anything, and outside teardown the comparison creates the singleton. |
 | `Instance?.Foo()` | **Not a guard.** `?.` tests the reference, not the `==` overload, and the destroyed component is a live C# object — so the call proceeds. ERS0003 reports it. |
 | `IsAvailable`, `Exists`, `TryGetInstance` | Answer whether a *live* singleton exists, so they go false while `Instance` still returns a reference. |
 
@@ -89,7 +93,10 @@ more than managed state still does — via `IsAvailable` or `TryGetInstance`, ne
   relies on discipline. ERS0001, ERS0005 and ERS0007 exist to catch it.
 - A non-default `Resources` path requires `[SingletonResource("path")]`.
 - Singletons with the default Application lifetime accept being reparented to the scene root.
-- `Current` is read-only to subclasses; claim the slot via `AssignInAwake` or the lazy path.
+- The slot itself is not visible to subclasses. Claim it through `base.Awake()` or the lazy path;
+  read it through `Instance`, `TryGetInstance` or `IsCurrentInstance`. The subclass surface is
+  `Awake`, `OnDestroy`, `IsCurrentInstance`, `LastKnown`, `AloneOnItsGameObject` and the one
+  override point, `DestroyWholeGameObject`; everything else on the base is private.
 - Unity 6.3 LTS (6000.3) or newer, per `package.json`.
 
 ## Forbidden usages
@@ -125,6 +132,10 @@ more than managed state still does — via `IsAvailable` or `TryGetInstance`, ne
   validator reports it.
 - **Unguarded `OnDestroy` / `OnApplicationQuit` access to a `UnityEngine` member** of the
   singleton. Your own members are fine there. ERS0003. See [Teardown](#teardown).
+- **Reflecting into the package's internals**, tests included. `MonoBehaviourSingleton<T>` and
+  `SingletonRuntime` are a black box: nothing outside the package should depend on their private
+  or internal members, which change between releases. A state the public surface cannot reach is a
+  case for a new public member, not for reflection. ERS0013.
 
 ## Side effects of touching Instance
 

@@ -12,14 +12,24 @@
 # Re-running failed jobs reuses the `sign` job's artifact, so a retried publish sends the same
 # signed bytes. Both publish jobs are written to be safe to re-run.
 #
-# There is no manual trigger: the release environment holding the secrets accepts only v* tags,
-# so a run from any other ref could not sign.
+# The manual trigger recovers a tag push that never started a run (an Actions outage dropped the
+# event for v4.0.1): `gh workflow run release.yml --ref vX.Y.Z`. Run on a tag, it sees the same
+# GITHUB_REF as the push would; from any other ref it fails in `verify`, and the release
+# environment holding the secrets accepts only v* tags anyway. It uses the workflow file as of
+# that tag, so it cannot recover a tag cut before the trigger existed.
+#
+# A second full run for one tag — a manual run plus a delayed push run, or a manual run to finish
+# a partial release — must not sign again: `upm pack` would produce different bytes, and a
+# registry still missing the version would get a tarball that differs from the one already
+# published. So `sign` reuses the published GitHub Release asset when there is one, and every
+# later job then sees the same bytes. The shared concurrency group keeps two runs from overlapping.
 name: Release
 
 on:
   push:
     # Must match the tag rulesets in .github/rulesets/ — change them together.
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -47,6 +57,12 @@ jobs:
       name: ${{ steps.pkg.outputs.name }}
       version: ${{ steps.pkg.outputs.version }}
     steps:
+      - name: Started from a release tag
+        if: github.ref_type != 'tag'
+        run: |
+          echo "::error::Run this with --ref vX.Y.Z; it was started from $GITHUB_REF"
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Read package.json
@@ -75,7 +91,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Reuse the published tarball
+        # A published release already fixed this version's bytes; see the header. A draft is not
+        # reused: it is what a failed first attempt leaves, and github-release replaces its asset.
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TGZ: ${{ needs.verify.outputs.name }}-${{ needs.verify.outputs.version }}.tgz
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)" = false ]; then
+            gh release download "$GITHUB_REF_NAME" --pattern "$TGZ" --dir "$RUNNER_TEMP/out"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Reusing the tarball published with $GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Install the UPM CLI
+        if: steps.reuse.outputs.found != 'true'
         run: |
           zip="$RUNNER_TEMP/upm.zip"
           curl -fsSL -o "$zip" "https://cdn.packages.unity.com/upm-cli/releases/$UPM_CLI_VERSION/upm-linux-x64.zip"
@@ -84,6 +116,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/upm/UnityPackageManager"
 
       - name: Pack and sign
+        if: steps.reuse.outputs.found != 'true'
         env:
           UPM_SERVICE_ACCOUNT_KEY_ID: ${{ secrets.UPM_SERVICE_ACCOUNT_KEY_ID }}
           UPM_SERVICE_ACCOUNT_KEY_SECRET: ${{ secrets.UPM_SERVICE_ACCOUNT_KEY_SECRET }}

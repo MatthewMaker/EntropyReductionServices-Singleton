@@ -6,6 +6,71 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [4.1.0]
+
+### Added
+
+- **ERS0013: reaching the singleton's internals through reflection.** A consuming test suite swapped
+  the cached instance, overrode the edit-mode policy and faked a quit by reflecting into
+  `s_instance`, `s_instanceSession`, `s_editModePolicy` and `IsQuitting`'s backing field. Those
+  names are not part of the package's surface, and a lookup that stops matching fails at run time,
+  not at compile time. Reported when a `Type`/`TypeInfo` member lookup names a hidden member of
+  `MonoBehaviourSingleton<T>` or `SingletonRuntime` with a constant, and when `Type.GetType` or
+  `Assembly.GetType` names either type. Ships as a warning.
+
+## [4.0.1]
+
+### Fixed
+
+- **Edit mode no longer behaves as teardown after leaving Play mode.** Leaving Play mode fires
+  `Application.quitting`, which set `SingletonRuntime.IsQuitting`, and only the next entry to Play
+  mode or a domain reload cleared it. Until then every edit-mode `Instance` read skipped the scene
+  search, created nothing and returned the destroyed play-session component. The Editor assembly now
+  opens a new session on `EnteredEditMode`: `IsQuitting` and the scene-unload window clear, and
+  `SessionId` advances.
+
+## [4.0.0]
+
+### Added
+
+- **ERS0012: comparing a singleton's `Instance` to null.** Outside teardown `Instance` is never
+  null, so `Instance == null` never fires and `Instance != null` is always true — and the read
+  resolves or creates the singleton the check appears to be asking about. Reported for `==` and
+  `!=` against `null` and for `is null` / `is not null`. Use `IsAvailable`, `Exists` or
+  `TryGetInstance` instead. Ships as a warning.
+- **Docs: starting a singleton at launch.** `singletons.md` shows how a singleton that nothing
+  reads creates itself from `[RuntimeInitializeOnLoadMethod]` on its own subclass, instead of a
+  central bootstrap that lists every manager.
+
+### Fixed
+
+- **ERS0002 no longer reports a value computed from `Instance` as caching it.** It climbed to the
+  nearest assignment containing the read, so `s_live = Foo.Instance != null` and
+  `s_clip = Foo.Instance.Clip` were reported as storing the singleton. It now follows only
+  expressions that pass the instance on unchanged — parentheses, casts, `as`, `??`, `?:` branches —
+  and ignores value-typed fields.
+
+### Changed
+
+- **Breaking: the base class's plumbing is private.** `Current`, `Log`, `Annotate`,
+  `DebugSingletonGet`, `EditModePolicy`, `LifetimePolicy`, `CreationPolicy`, `MayCreate`,
+  `MayResolve`, `DestroySafe`, `WarnUnavailable`, `PolicyViolationMessage`, `MaybeFindInScene`,
+  `MaybeCreateNew` and `MaybeCreateFromResource` were protected. They let a subclass skip the policy
+  checks in `Instance`, collided with common names in user code — a subclass declaring its own
+  `Current` silently shadowed the slot — and in `Log`'s case looked like a logger but compiled to
+  nothing, because its `[Conditional("SINGLETON_DEBUG")]` is evaluated in the caller's assembly.
+  Read the slot through `Instance`, `TryGetInstance` or `IsCurrentInstance` instead.
+- **Breaking: `AssignInAwake`, `DetachIfNotRoot`, `DontDestroy` and `DestroyDuplicate` are private
+  and no longer virtual.** Overriding any of them could break the contract, and none was documented
+  as an extension point. `DestroyWholeGameObject` remains the override point for duplicate
+  handling.
+- **Breaking: `FramePromoted` is internal.** A debug aid, and the only public instance member, so
+  it appeared on every `Foo.Instance.` in consuming code.
+
+### Removed
+
+- **Breaking: `IsDontDestroyOnLoad()`**, which nothing called.
+
 ## [3.1.0]
 
 ### Added
